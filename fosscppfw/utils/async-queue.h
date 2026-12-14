@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <vector>
 
 namespace detail {
@@ -7,11 +8,15 @@ template<class T>
 class AsyncQueueImpl;
 }
 
+/**
+ * Destroying the queue destroys any elements still enqueued.
+ */
 template<class T>
 class AsyncQueue {
 public:
 	AsyncQueue();
 	AsyncQueue(const AsyncQueue&) = delete;
+	AsyncQueue& operator=(const AsyncQueue&) = delete;
 
 	/**
 	 * Pushes a new element to the queue.
@@ -34,7 +39,7 @@ public:
 	std::vector<T> drain();
 
 private:
-	detail::AsyncQueueImpl<T>* pImpl_;
+	std::unique_ptr<detail::AsyncQueueImpl<T>> pImpl_;
 };
 
 #include "async-queue-detail.h"

@@ -3,6 +3,7 @@
 #include "semaphore.h"
 #include <deque>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <utility>
 
@@ -44,7 +45,7 @@ private:
 
 template<class T>
 AsyncQueue<T>::AsyncQueue()
-	: pImpl_(new detail::AsyncQueueImpl<T>())
+	: pImpl_(std::make_unique<detail::AsyncQueueImpl<T>>())
 {}
 
 template<class T>

@@ -3,9 +3,11 @@
 #include <asio.hpp>
 
 #include <vector>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <utility>
 
 /*
 	IMPORTANT LINKS:
@@ -24,9 +26,9 @@ namespace net {
 using asio::ip::tcp;
 
 struct ConnectionInfo {
-	tcp::socket* socket;
+	std::unique_ptr<tcp::socket> socket;
 
-	explicit ConnectionInfo(tcp::socket* socket) : socket(socket) {}
+	explicit ConnectionInfo(std::unique_ptr<tcp::socket> socket) : socket(std::move(socket)) {}
 };
 
 static asio::io_context theIoContext;
@@ -41,11 +43,11 @@ result connect(std::string host, uint16_t port, connection& outCon) {
 	} catch (std::exception &e) {
 		return result(result::err_unknown, e.what());
 	}
-	tcp::socket* newSocket = new tcp::socket(theIoContext);
+	auto newSocket = std::make_unique<tcp::socket>(theIoContext);
 	asio::error_code err;
 	asio::connect(*newSocket, endpoints, err);
 	if (!err) {
-		outCon = new ConnectionInfo(newSocket);
+		outCon = new ConnectionInfo(std::move(newSocket));
 		return result::ok;
 	} else {
 		outCon = nullptr;
@@ -60,7 +62,7 @@ void closeConnection(connection con) {
 		con->socket->close();
 	} catch (std::exception const& e) {
 	}
-	con->socket = nullptr;
+	delete con;
 }
 
 size_t bytesAvailable(connection con) {
