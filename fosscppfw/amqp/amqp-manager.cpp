@@ -158,7 +158,8 @@ bool AMQPManager::step() {
 		} else if (socketIdle) {
 			// seems we're idle
 			verifyTimeouts();
-			return false;
+			// A failed heartbeat write requests a reconnect; the caller must step again before idling.
+			return reconnectRequested_;
 		}
 	} catch (std::exception &e) {
 		ERRORLOG("Exception while reading or parsing AMQP data: " << e.what());
