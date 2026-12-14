@@ -16,7 +16,7 @@ using connection = ConnectionInfo*;
 // returns error code on failure.
 result connect(std::string host, uint16_t port, connection& outCon);
 
-// shuts down a connection
+// shuts down a connection and releases it; con must not be used afterwards
 void closeConnection(connection con);
 
 // returns the amount of data that is ready to be read from a connection

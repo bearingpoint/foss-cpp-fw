@@ -66,12 +66,19 @@ private:
 	void setupExchanges(std::vector<AMQP::ExchangeConfig> &exchanges);
 	void initSocketConnection();
 	void reconnect();
+	void closeSocket();
+	void destroyAmqpConnection();
 	void verifyTimeouts();
 
 	std::string name_;
 	AMQP::ConnectionConfig connectionConfig_;
 	net::connection sockConn_ = nullptr;
 	bool socketConnected_ = false;
+	/**
+	 * Set by the AMQP::ConnectionHandler callbacks, which must not reconnect themselves:
+	 * AMQP-CPP is still using the old connection while it calls them. step() reconnects instead.
+	 */
+	bool reconnectRequested_ = false;
 	AMQP::Connection *amqpConnection_ = nullptr;
 	AMQP::Channel* amqpChannel_ = nullptr;
 	std::vector<AMQP::QueueConfig> queues_;

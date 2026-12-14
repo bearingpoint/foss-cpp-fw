@@ -68,12 +68,9 @@ AMQPManager::AMQPManager(
 }
 
 AMQPManager::~AMQPManager() {
-	if (amqpChannel_) {
-		delete amqpChannel_;
-		amqpChannel_ = nullptr;
-	}
-	if (amqpConnection_)
-		delete amqpConnection_;
+	// The connection sends its close frames while it is deleted, so the socket must outlive it.
+	destroyAmqpConnection();
+	closeSocket();
 	if (buffer_) {
 		free(buffer_);
 		buffer_ = nullptr;
@@ -91,6 +88,10 @@ void AMQPManager::run(std::function<bool()> idleCallback) {
 
 bool AMQPManager::step() {
 	LOGPREFIX(strbld() << "AMQP::" << name_);
+	if (reconnectRequested_) {
+		reconnect();
+		return true;
+	}
 	if (!buffer_) {
 		// this is the first time we're called, must set up stuff
 		amqpMaxFrameSize_ = amqpConnection_->maxFrame();
@@ -170,19 +171,15 @@ bool AMQPManager::step() {
 void AMQPManager::reconnect() {
 	AMQPLOGLN("Connecting...")
 	++channelGeneration_;
-	if (socketConnected_) {
-		net::closeConnection(sockConn_);
+	bool const wasConnected = socketConnected_;
+	// Close the socket first: deleting the old connection sends close frames that must not reach the new socket.
+	closeSocket();
+	destroyAmqpConnection();
+	reconnectRequested_ = false;
+	if (wasConnected) {
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 	}
 	initSocketConnection();
-	if (amqpChannel_) {
-		delete amqpChannel_;
-		amqpChannel_ = nullptr;
-	}
-	if (amqpConnection_) {
-		delete amqpConnection_;
-		amqpConnection_ = nullptr;
-	}
 	// set up AMQP protocol
 	amqpConnection_ = new AMQP::Connection(this, AMQP::Login(connectionConfig_.username, connectionConfig_.password));
 	amqpChannel_ = new AMQP::Channel(amqpConnection_);
@@ -200,6 +197,21 @@ void AMQPManager::reconnect() {
 	timeLastHeartbeatSent_ = std::chrono::system_clock::now();
 	timeLastDataReceived_ = std::chrono::system_clock::now();
 	bufferReadOffset_ = bufferWriteOffset_ = 0;
+}
+
+void AMQPManager::closeSocket() {
+	if (sockConn_) {
+		net::closeConnection(sockConn_);
+		sockConn_ = nullptr;
+	}
+	socketConnected_ = false;
+}
+
+void AMQPManager::destroyAmqpConnection() {
+	delete amqpChannel_;
+	amqpChannel_ = nullptr;
+	delete amqpConnection_;
+	amqpConnection_ = nullptr;
 }
 
 void AMQPManager::initSocketConnection() {
@@ -351,6 +363,10 @@ void AMQPManager::verifyTimeouts() {
 void AMQPManager::onData(AMQP::Connection *connection, const char *data, size_t size) {
 	LOGPREFIX(strbld() << "AMQP::" << name_);
 	DEBUGAMQPLOG(EM_ON << "AMQP send data (size " << size << ")" << EM_OFF);
+	if (!socketConnected_ || reconnectRequested_) {
+		// The connection is being replaced; its frames are dropped.
+		return;
+	}
 	size_t sentSize = 0;
 	while (sentSize < size) {
 		size_t frameSize = std::min(MAX_SEND_FRAME_SIZE, std::min(amqpMaxFrameSize_, size - sentSize));
@@ -371,7 +387,7 @@ void AMQPManager::onData(AMQP::Connection *connection, const char *data, size_t 
 			// timeLastHeartbeatSent_ = std::chrono::system_clock::now(); // It seems the above assumption was wrong - the server closes the connection if we don't heartbeat
 		} else {
 			AMQPLOGLN("Attempting to reconnect...");
-			reconnect();
+			reconnectRequested_ = true;
 			return;
 		}
 		sentSize += frameSize;
@@ -390,7 +406,7 @@ void AMQPManager::onError(AMQP::Connection *connection, const char *message) {
 	ERRORLOG("AMQP disconnected: " << message);
 	printConnectionStatus(connection);
 	AMQPLOGLN("Attempting to reconnect...");
-	reconnect();
+	reconnectRequested_ = true;
 }
 
 void AMQPManager::onClosed(AMQP::Connection *connection) {
